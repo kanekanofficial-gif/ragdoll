@@ -1,11 +1,9 @@
--- МЕНЮ ДЛЯ RAGDOLL ENGINE (Xeno) v6
--- Fly / Noclip / AntiRagdoll / AntiTouch / Spin / Chameleon / RainbowTrail / Teleport+Bring
+-- МЕНЮ ДЛЯ RAGDOLL ENGINE (Xeno) v13 — фикс фризов, позиция окна, кредиты
 print("[МЕНЮ] Скрипт запустился")
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
-local PhysicsService = game:GetService("PhysicsService")
 local TweenService = game:GetService("TweenService")
 local Camera = workspace.CurrentCamera
 local player = Players.LocalPlayer
@@ -38,70 +36,256 @@ end
 
 -- ===== ПАЛИТРА =====
 local C = {
-    Bg       = Color3.fromRGB(18, 18, 28),
-    Bar      = Color3.fromRGB(28, 28, 44),
-    Element  = Color3.fromRGB(36, 36, 54),
-    Element2 = Color3.fromRGB(46, 46, 68),
-    Accent   = Color3.fromRGB(125, 90, 255),
-    AccentOn = Color3.fromRGB(80, 190, 120),
-    Danger   = Color3.fromRGB(200, 60, 70),
-    Text     = Color3.fromRGB(235, 235, 245),
-    TextDim  = Color3.fromRGB(150, 150, 180),
+    Bg       = Color3.fromRGB(12, 12, 15),
+    BgTop    = Color3.fromRGB(20, 20, 25),
+    BgBottom = Color3.fromRGB(9, 9, 11),
+    Sidebar  = Color3.fromRGB(15, 15, 19),
+    Element  = Color3.fromRGB(24, 24, 30),
+    Element2 = Color3.fromRGB(34, 34, 42),
+    Hover    = Color3.fromRGB(42, 42, 51),
+    Line     = Color3.fromRGB(46, 46, 55),
+    Accent   = Color3.fromRGB(235, 235, 240),
+    Muted    = Color3.fromRGB(120, 120, 132),
+    Text     = Color3.fromRGB(224, 224, 232),
+    TextDim  = Color3.fromRGB(145, 145, 158),
+    Danger   = Color3.fromRGB(200, 65, 60),
 }
 
 -- ===== ОКНО =====
 local ScreenGui = make("ScreenGui", {Name = "XenoMenu", ResetOnSpawn = false, DisplayOrder = 999}, guiParent)
 
-local Frame = make("Frame", {
-    Size = UDim2.new(0, 310, 0, 480),
-    Position = UDim2.new(0.5, -155, 0.3, 0),
+local WIN_W, WIN_H = 580, 380
+
+local Window = make("CanvasGroup", {
+    Size = UDim2.new(0, WIN_W, 0, WIN_H),
+    Position = UDim2.new(0.5, -WIN_W / 2, 0.3, 0),
     BackgroundColor3 = C.Bg,
+    GroupTransparency = 1,
     Active = true,
     Draggable = true,
 }, ScreenGui)
-make("UICorner", {CornerRadius = UDim.new(0, 14)}, Frame)
-make("UIStroke", {Color = C.Accent, Thickness = 1, Transparency = 0.35}, Frame)
-
-local TitleBar = make("Frame", {Size = UDim2.new(1, 0, 0, 42), BackgroundColor3 = C.Bar}, Frame)
-make("UICorner", {CornerRadius = UDim.new(0, 14)}, TitleBar)
+make("UICorner", {CornerRadius = UDim.new(0, 16)}, Window)
+make("UIStroke", {Color = C.Line, Thickness = 1, Transparency = 0.25}, Window)
 make("UIGradient", {
-    Color = ColorSequence.new(Color3.fromRGB(120, 80, 255), Color3.fromRGB(255, 90, 160)),
-    Rotation = 15,
-}, TitleBar)
+    Color = ColorSequence.new(C.BgTop, C.BgBottom),
+    Rotation = 90,
+}, Window)
+
+-- ===== АНИМАЦИИ ОКНА (позиция запоминается) =====
+local FULL_SIZE = UDim2.new(0, WIN_W, 0, WIN_H)
+local TINY_SIZE = UDim2.new(0, WIN_W * 0.88, 0, WIN_H * 0.88)
+local savedPos = Window.Position -- где окно было до сворачивания
+
+local function openWindow()
+    -- разворачиваемся на том месте, где окно свернули
+    local pos = savedPos
+    Window.Size = TINY_SIZE
+    Window.Position = UDim2.new(pos.X.Scale, pos.X.Offset, pos.Y.Scale, pos.Y.Offset + 16)
+    Window.GroupTransparency = 1
+    TweenService:Create(Window, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Size = FULL_SIZE,
+        Position = pos,
+    }):Play()
+    TweenService:Create(Window, TweenInfo.new(0.3), {GroupTransparency = 0}):Play()
+end
+
+local function shrinkWindow(dur, callback)
+    savedPos = Window.Position -- запоминаем текущее место
+    local t = TweenService:Create(Window, TweenInfo.new(dur or 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+        Size = TINY_SIZE,
+        GroupTransparency = 1,
+    })
+    t:Play()
+    t.Completed:Once(callback or function() end)
+end
+
+-- ===== ШАПКА =====
+local TitleBar = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 48),
+    BackgroundTransparency = 1,
+}, Window)
 
 make("TextLabel", {
     BackgroundTransparency = 1,
-    Position = UDim2.new(0, 14, 0, 0),
-    Size = UDim2.new(1, -60, 1, 0),
-    Text = "🧸 RAGDOLL ENGINE",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    TextSize = 16,
+    Position = UDim2.new(0, 18, 0, 0),
+    Size = UDim2.new(1, -70, 1, 0),
+    Text = "RAGDOLL",
+    TextColor3 = C.Text,
+    TextSize = 18,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, TitleBar)
 
-local CloseBtn = make("TextButton", {
-    Size = UDim2.new(0, 30, 0, 30),
-    Position = UDim2.new(1, -36, 0, 6),
-    BackgroundColor3 = C.Danger,
-    Text = "✕",
-    TextColor3 = Color3.fromRGB(255, 255, 255),
-    TextSize = 14,
-    Font = Enum.Font.GothamBold,
-}, TitleBar)
-make("UICorner", {CornerRadius = UDim.new(0, 8)}, CloseBtn)
+make("Frame", {
+    Size = UDim2.new(1, -36, 0, 1),
+    Position = UDim2.new(0, 18, 0, 48),
+    BackgroundColor3 = C.Line,
+    BackgroundTransparency = 0.45,
+    BorderSizePixel = 0,
+}, Window)
 
-local list = make("ScrollingFrame", {
-    Size = UDim2.new(1, -16, 1, -52),
-    Position = UDim2.new(0, 8, 0, 48),
+local CloseBtn = make("TextButton", {
+    AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.new(1, -14, 0, 24),
+    Size = UDim2.new(0, 26, 0, 26),
+    BackgroundColor3 = C.Element,
+    Text = "×",
+    TextColor3 = C.TextDim,
+    TextSize = 18,
+    Font = Enum.Font.GothamBold,
+    AutoButtonColor = false,
+}, TitleBar)
+make("UICorner", {CornerRadius = UDim.new(1, 0)}, CloseBtn)
+
+CloseBtn.MouseEnter:Connect(function()
+    TweenService:Create(CloseBtn, TweenInfo.new(0.15), {BackgroundColor3 = C.Danger, TextColor3 = Color3.fromRGB(255, 255, 255)}):Play()
+end)
+CloseBtn.MouseLeave:Connect(function()
+    TweenService:Create(CloseBtn, TweenInfo.new(0.2), {BackgroundColor3 = C.Element, TextColor3 = C.TextDim}):Play()
+end)
+
+-- ===== САЙДБАР =====
+local Sidebar = make("Frame", {
+    Position = UDim2.new(0, 12, 0, 58),
+    Size = UDim2.new(0, 158, 1, -70),
+    BackgroundColor3 = C.Sidebar,
+}, Window)
+make("UICorner", {CornerRadius = UDim.new(0, 12)}, Sidebar)
+make("UIStroke", {Color = C.Line, Thickness = 1, Transparency = 0.55}, Sidebar)
+
+make("UIListLayout", {Padding = UDim.new(0, 4), HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder}, Sidebar)
+make("UIPadding", {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8)}, Sidebar)
+
+local tabButtons = {}
+local Pages = {}
+
+-- ===== КОНТЕНТ =====
+local Content = make("Frame", {
+    Position = UDim2.new(0, 180, 0, 58),
+    Size = UDim2.new(1, -192, 1, -70),
     BackgroundTransparency = 1,
-    ScrollBarThickness = 4,
-    ScrollBarImageColor3 = C.Accent,
-    CanvasSize = UDim2.new(0, 0, 0, 0),
-    AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, Frame)
-make("UIListLayout", {Padding = UDim.new(0, 6)}, list)
-make("UIPadding", {PaddingLeft = UDim.new(0, 2), PaddingTop = UDim.new(0, 2)}, list)
+    ClipsDescendants = true,
+}, Window)
+
+local function attachHover(btn)
+    btn:SetAttribute("BaseColor", btn.BackgroundColor3)
+    btn.MouseEnter:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.15), {BackgroundColor3 = C.Hover}):Play()
+    end)
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.2), {BackgroundColor3 = btn:GetAttribute("BaseColor") or C.Element}):Play()
+    end)
+end
+
+-- ===== ВКЛАДКИ =====
+local currentTab = nil
+
+local function switchTab(name)
+    if currentTab == name then return end
+    local oldPage = currentTab and Pages[currentTab] or nil
+    currentTab = name
+    local page = Pages[name]
+
+    for tab, btn in pairs(tabButtons) do
+        local selected = (tab == name)
+        local stripe = btn:FindFirstChild("Stripe")
+        TweenService:Create(btn, TweenInfo.new(0.2), {
+            BackgroundColor3 = selected and C.Element2 or C.Element,
+        }):Play()
+        TweenService:Create(btn:FindFirstChildOfClass("TextLabel"), TweenInfo.new(0.2), {
+            TextColor3 = selected and C.Text or C.TextDim,
+        }):Play()
+        if stripe then
+            TweenService:Create(stripe, TweenInfo.new(0.25), {
+                Size = selected and UDim2.new(0, 3, 1, -8) or UDim2.new(0, 0, 1, -8),
+                BackgroundTransparency = selected and 0.15 or 1,
+            }):Play()
+        end
+    end
+
+    if oldPage then
+        local t = TweenService:Create(oldPage, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+            GroupTransparency = 1,
+        })
+        t.Completed:Once(function()
+            oldPage.Visible = false
+            oldPage.Position = UDim2.new(0, -20, 0, 0)
+        end)
+        t:Play()
+    end
+
+    task.delay(oldPage and 0.1 or 0, function()
+        if not page then return end
+        page.Visible = true
+        page.GroupTransparency = 1
+        page.Position = UDim2.new(0, 26, 0, 0)
+        TweenService:Create(page, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            GroupTransparency = 0,
+            Position = UDim2.new(0, 0, 0, 0),
+        }):Play()
+    end)
+end
+
+local function addTab(name, order)
+    local btn = make("TextButton", {
+        Size = UDim2.new(1, -12, 0, 34),
+        BackgroundColor3 = C.Element,
+        Text = "",
+        AutoButtonColor = false,
+        LayoutOrder = order,
+        ClipsDescendants = true,
+    }, Sidebar)
+    make("UICorner", {CornerRadius = UDim.new(0, 10)}, btn)
+
+    local stripe = make("Frame", {
+        Name = "Stripe",
+        Size = UDim2.new(0, 0, 1, -8),
+        Position = UDim2.new(0, 0, 0, 4),
+        BackgroundColor3 = C.Accent,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+    }, btn)
+    local sc = Instance.new("UICorner")
+    sc.CornerRadius = UDim.new(1, 0)
+    sc.Parent = stripe
+
+    make("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 14, 0, 0),
+        Size = UDim2.new(1, -20, 1, 0),
+        Text = name,
+        TextColor3 = C.TextDim,
+        TextSize = 13,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, btn)
+
+    attachHover(btn)
+    btn.MouseButton1Click:Connect(function()
+        switchTab(name)
+    end)
+    tabButtons[name] = btn
+
+    local page = make("CanvasGroup", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        GroupTransparency = 1,
+    }, Content)
+    local scroll = make("ScrollingFrame", {
+        Size = UDim2.new(1, 0, 1, 0),
+        BackgroundTransparency = 1,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = C.Line,
+        CanvasSize = UDim2.new(0, 0, 0, 0),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    }, page)
+    make("UIListLayout", {Padding = UDim.new(0, 6)}, scroll)
+    make("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2)}, scroll)
+
+    Pages[name] = page
+    return scroll
+end
 
 -- ===== СОСТОЯНИЕ =====
 local Running = true
@@ -120,32 +304,21 @@ local Config = {
 }
 local ToggleSync = {}
 
--- ===== КОМПОНЕНТЫ МЕНЮ =====
-local function addSection(name)
-    make("TextLabel", {
-        BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 20),
-        Text = name,
-        TextColor3 = C.TextDim,
-        TextSize = 12,
-        Font = Enum.Font.GothamBold,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, list)
-end
-
-local function addToggle(name, callback)
+-- ===== КОМПОНЕНТЫ =====
+local function addToggle(parent, name, callback)
     local row = make("TextButton", {
-        Size = UDim2.new(1, 0, 0, 34),
+        Size = UDim2.new(1, 0, 0, 38),
         BackgroundColor3 = C.Element,
         Text = "",
         AutoButtonColor = false,
-    }, list)
-    make("UICorner", {CornerRadius = UDim.new(0, 8)}, row)
+    }, parent)
+    make("UICorner", {CornerRadius = UDim.new(0, 10)}, row)
+    attachHover(row)
 
     make("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 12, 0, 0),
-        Size = UDim2.new(1, -70, 1, 0),
+        Position = UDim2.new(0, 14, 0, 0),
+        Size = UDim2.new(1, -74, 1, 0),
         Text = name,
         TextColor3 = C.Text,
         TextSize = 14,
@@ -155,26 +328,29 @@ local function addToggle(name, callback)
 
     local pill = make("Frame", {
         AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -10, 0.5, 0),
-        Size = UDim2.new(0, 38, 0, 20),
+        Position = UDim2.new(1, -12, 0.5, 0),
+        Size = UDim2.new(0, 40, 0, 20),
         BackgroundColor3 = C.Element2,
     }, row)
     make("UICorner", {CornerRadius = UDim.new(1, 0)}, pill)
+    make("UIStroke", {Color = C.Line, Thickness = 1, Transparency = 0.5}, pill)
 
     local knob = make("Frame", {
         AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 2, 0.5, 0),
-        Size = UDim2.new(0, 16, 0, 16),
-        BackgroundColor3 = C.TextDim,
+        Position = UDim2.new(0, 3, 0.5, 0),
+        Size = UDim2.new(0, 14, 0, 14),
+        BackgroundColor3 = C.Muted,
     }, pill)
     make("UICorner", {CornerRadius = UDim.new(1, 0)}, knob)
 
     local state = false
     local function render()
-        pill.BackgroundColor3 = state and C.AccentOn or C.Element2
-        knob.BackgroundColor3 = state and Color3.fromRGB(255, 255, 255) or C.TextDim
-        TweenService:Create(knob, TweenInfo.new(0.15), {
-            Position = state and UDim2.new(1, -18, 0.5, 0) or UDim2.new(0, 2, 0.5, 0),
+        TweenService:Create(pill, TweenInfo.new(0.25), {
+            BackgroundColor3 = state and C.Accent or C.Element2,
+        }):Play()
+        TweenService:Create(knob, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+            Position = state and UDim2.new(1, -17, 0.5, 0) or UDim2.new(0, 3, 0.5, 0),
+            BackgroundColor3 = state and C.Bg or C.Muted,
         }):Play()
     end
 
@@ -193,24 +369,24 @@ local function addToggle(name, callback)
     return row
 end
 
-local function addSlider(name, min, max, default, callback)
-    local holder = make("Frame", {Size = UDim2.new(1, 0, 0, 50), BackgroundColor3 = C.Element}, list)
-    make("UICorner", {CornerRadius = UDim.new(0, 8)}, holder)
+local function addSlider(parent, name, min, max, default, callback)
+    local holder = make("Frame", {Size = UDim2.new(1, 0, 0, 54), BackgroundColor3 = C.Element}, parent)
+    make("UICorner", {CornerRadius = UDim.new(0, 10)}, holder)
 
     make("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 12, 0, 3),
-        Size = UDim2.new(1, -20, 0, 18),
-        Text = name,
+        Position = UDim2.new(0, 14, 0, 5),
+        Size = UDim2.new(1, -24, 0, 18),
+        Text = string.upper(name),
         TextColor3 = C.TextDim,
-        TextSize = 12,
+        TextSize = 11,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Left,
     }, holder)
 
     local box = make("TextBox", {
-        Position = UDim2.new(0, 12, 0, 22),
-        Size = UDim2.new(1, -24, 0, 22),
+        Position = UDim2.new(0, 14, 0, 25),
+        Size = UDim2.new(1, -28, 0, 22),
         BackgroundColor3 = C.Element2,
         Text = tostring(default),
         TextColor3 = C.Text,
@@ -219,9 +395,13 @@ local function addSlider(name, min, max, default, callback)
         PlaceholderText = min .. " – " .. max,
         ClearTextOnFocus = false,
     }, holder)
-    make("UICorner", {CornerRadius = UDim.new(0, 6)}, box)
+    make("UICorner", {CornerRadius = UDim.new(0, 8)}, box)
 
+    box.Focused:Connect(function()
+        TweenService:Create(box, TweenInfo.new(0.15), {BackgroundColor3 = C.Hover}):Play()
+    end)
     box.FocusLost:Connect(function()
+        TweenService:Create(box, TweenInfo.new(0.15), {BackgroundColor3 = C.Element2}):Play()
         if not Running then return end
         local n = tonumber(box.Text)
         if n then
@@ -233,6 +413,25 @@ local function addSlider(name, min, max, default, callback)
         end
     end)
     return holder
+end
+
+local function addButton(parent, text, callback)
+    local btn = make("TextButton", {
+        Size = UDim2.new(1, 0, 0, 34),
+        BackgroundColor3 = C.Element,
+        Text = text,
+        TextColor3 = C.Text,
+        TextSize = 13,
+        Font = Enum.Font.Gotham,
+        AutoButtonColor = false,
+    }, parent)
+    make("UICorner", {CornerRadius = UDim.new(0, 10)}, btn)
+    make("UIStroke", {Color = C.Line, Thickness = 1, Transparency = 0.6}, btn)
+    attachHover(btn)
+    btn.MouseButton1Click:Connect(function()
+        if Running then callback() end
+    end)
+    return btn
 end
 
 -- ===== FLY =====
@@ -269,7 +468,6 @@ local function resetCharacterPhysics(char)
             part.CanCollide = true
             part.Massless = false
             part.CustomPhysicalProperties = nil
-            pcall(function() part.CollisionGroup = "Default" end)
         end
     end
 end
@@ -458,33 +656,59 @@ local function updateAntiRagdoll()
     clearForeignForces(char:FindFirstChild("HumanoidRootPart"))
 end
 
--- ===== ANTI-TOUCH v2 =====
-local function applyAntiTouch(char)
-    if not char then return end
-    for _, part in ipairs(char:GetDescendants()) do
+-- ===== ANTI-TOUCH v4: без фризов =====
+-- Работает раз в 0.1 сек и по кэшированному списку частей чужих персонажей.
+-- Кэш перестраивается только когда у игрока сменился персонаж, а не каждый кадр.
+local antiTouchAcc = 0
+local otherPartsCache = {} -- [characterModel] = {части}
+
+local function rebuildCache(oc)
+    local parts = {}
+    for _, part in ipairs(oc:GetDescendants()) do
         if part:IsA("BasePart") then
-            part.Massless = true
-            part.CustomPhysicalProperties = PhysicalProperties.new(0.01, 0.01, 0.01, 0.01, 0.01)
+            table.insert(parts, part)
         end
     end
-    pcall(function()
-        if not PhysicsService:CollisionGroupGetRegistered("XenoGhost") then
-            PhysicsService:RegisterCollisionGroup("XenoGhost")
-        end
-        PhysicsService:CollisionGroupSetCollidable("XenoGhost", "Default", false)
-        for _, part in ipairs(char:GetDescendants()) do
-            if part:IsA("BasePart") then
-                part.CollisionGroup = "XenoGhost"
-            end
-        end
-    end)
+    otherPartsCache[oc] = parts
 end
 
-local function updateAntiTouch()
+local function updateAntiTouch(dt)
     if not Running or not Config.AntiTouch then return end
+    antiTouchAcc += dt
+    if antiTouchAcc < 0.1 then return end -- троттлинг: 10 раз в секунду вместо 60+
+    antiTouchAcc = 0
+
     local char = player.Character
+
+    -- 1) Сквозь чужих игроков (по кэшу)
+    for _, other in ipairs(Players:GetPlayers()) do
+        if other ~= player then
+            local oc = other.Character
+            if oc and oc.Parent then
+                local parts = otherPartsCache[oc]
+                if not parts then
+                    rebuildCache(oc)
+                    parts = otherPartsCache[oc]
+                end
+                for _, part in ipairs(parts) do
+                    if part.Parent then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end
+    end
+
+    -- чистим кэш от исчезнувших персонажей
+    for oc in pairs(otherPartsCache) do
+        if not oc.Parent then
+            otherPartsCache[oc] = nil
+        end
+    end
+
     if not char then return end
 
+    -- 2) Срыв липучек и гашение touch-событий на своём теле
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("TouchTransmitter") then
             part:Destroy()
@@ -527,9 +751,14 @@ local function updateSpin()
     end
 end
 
--- ===== CHAMELEON v3: Highlight поверх всего персонажа =====
+-- ===== CHAMELEON =====
 local chameleonHue = 0
 local chameleonHighlight = nil
+
+local function disableChameleon()
+    if chameleonHighlight then chameleonHighlight:Destroy() end
+    chameleonHighlight = nil
+end
 
 local function enableChameleon()
     disableChameleon()
@@ -540,17 +769,11 @@ local function enableChameleon()
     chameleonHighlight.OutlineTransparency = 0.4
     chameleonHighlight.FillColor = Color3.fromHSV(chameleonHue, 0.85, 1)
     chameleonHighlight.Parent = char
-    print("[МЕНЮ] Chameleon включён")
-end
-
-local function disableChameleon()
-    if chameleonHighlight then chameleonHighlight:Destroy() end
-    chameleonHighlight = nil
 end
 
 local function updateChameleon(dt)
     if not Running or not Config.Chameleon then return end
-    chameleonHue = (chameleonHue + dt * 0.35) % 1  -- полный круг цвета за ~3 секунды
+    chameleonHue = (chameleonHue + dt * 0.35) % 1
     local col = Color3.fromHSV(chameleonHue, 0.85, 1)
     if chameleonHighlight then
         chameleonHighlight.FillColor = col
@@ -603,7 +826,7 @@ local function updateTrail(dt)
     end
 end
 
--- ===== ТЕЛЕПОРТ + ПРИТЯЖЕНИЕ =====
+-- ===== ТЕЛЕПОРТ =====
 local function getHRP(plr)
     local c = plr.Character
     return c and c:FindFirstChild("HumanoidRootPart")
@@ -616,37 +839,21 @@ local function tpTo(plr)
     end
 end
 
--- Непрерывное притяжение: каждый кадр тащим цель к себе и гасим её скорость
-local bringing = {}
-
-local function updateBring()
-    if not Running then return end
-    for plr in pairs(bringing) do
-        local t, m = getHRP(plr), getHRP(player)
-        if not t or not m or plr.Parent == nil then
-            bringing[plr] = nil
-        else
-            pcall(function()
-                t.CFrame = m.CFrame * CFrame.new(0, 0, -3)
-                t.AssemblyLinearVelocity = Vector3.zero
-                t.AssemblyAngularVelocity = Vector3.zero
-            end)
-        end
-    end
-end
-
+local tpList
 local tpRows = {}
+
 local function refreshPlayers()
+    if not tpList then return end
     for _, r in ipairs(tpRows) do r:Destroy() end
     tpRows = {}
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= player then
-            local row = make("Frame", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = C.Element}, list)
-            make("UICorner", {CornerRadius = UDim.new(0, 8)}, row)
+            local row = make("Frame", {Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.Element}, tpList)
+            make("UICorner", {CornerRadius = UDim.new(0, 10)}, row)
             make("TextLabel", {
                 BackgroundTransparency = 1,
-                Position = UDim2.new(0, 12, 0, 0),
-                Size = UDim2.new(1, -130, 1, 0),
+                Position = UDim2.new(0, 14, 0, 0),
+                Size = UDim2.new(1, -60, 1, 0),
                 Text = plr.Name,
                 TextColor3 = C.Text,
                 TextSize = 13,
@@ -655,44 +862,22 @@ local function refreshPlayers()
                 TextTruncate = Enum.TextTruncate.AtEnd,
             }, row)
 
-            -- Кнопка притяжения (toggle)
-            local btnBring = make("TextButton", {
+            local btnTo = make("TextButton", {
                 AnchorPoint = Vector2.new(1, 0.5),
                 Position = UDim2.new(1, -8, 0.5, 0),
-                Size = UDim2.new(0, 34, 0, 24),
+                Size = UDim2.new(0, 32, 0, 24),
                 BackgroundColor3 = C.Element2,
-                Text = "⬇",
+                Text = "→",
                 TextColor3 = C.Text,
                 TextSize = 14,
                 Font = Enum.Font.GothamBold,
+                AutoButtonColor = false,
             }, row)
-            make("UICorner", {CornerRadius = UDim.new(0, 6)}, btnBring)
-
-            -- Кнопка телепорта к игроку
-            local btnTo = make("TextButton", {
-                AnchorPoint = Vector2.new(1, 0.5),
-                Position = UDim2.new(1, -48, 0.5, 0),
-                Size = UDim2.new(0, 34, 0, 24),
-                BackgroundColor3 = C.Accent,
-                Text = "→",
-                TextColor3 = Color3.fromRGB(255, 255, 255),
-                TextSize = 14,
-                Font = Enum.Font.GothamBold,
-            }, row)
-            make("UICorner", {CornerRadius = UDim.new(0, 6)}, btnTo)
+            make("UICorner", {CornerRadius = UDim.new(0, 7)}, btnTo)
+            attachHover(btnTo)
 
             btnTo.MouseButton1Click:Connect(function()
                 if Running then tpTo(plr) end
-            end)
-            btnBring.MouseButton1Click:Connect(function()
-                if not Running then return end
-                if bringing[plr] then
-                    bringing[plr] = nil
-                    btnBring.BackgroundColor3 = C.Element2
-                else
-                    bringing[plr] = true
-                    btnBring.BackgroundColor3 = C.Danger
-                end
             end)
 
             table.insert(tpRows, row)
@@ -700,98 +885,124 @@ local function refreshPlayers()
     end
 end
 
-Players.PlayerRemoving:Connect(function(plr)
-    bringing[plr] = nil
-end)
+-- ===== ВКЛАДКИ =====
+local movePage = addTab("Движение", 1)
+local protPage = addTab("Защита", 2)
+local funPage  = addTab("Фишки", 3)
+local tpPage   = addTab("Телепорт", 4)
+local credPage = addTab("Кредиты", 5)
 
--- ===== НАПОЛНЕНИЕ МЕНЮ =====
-addSection("ДВИЖЕНИЕ")
-
-addToggle("Fly (G)", function(state)
+-- ДВИЖЕНИЕ
+addToggle(movePage, "Fly (G)", function(state)
     Config.Fly = state
     if state then enableFly() else disableFly() end
 end)
-
-addSlider("FlySpeed", 10, 500, Config.FlySpeed, function(v)
-    Config.FlySpeed = v
-end)
-
-addSlider("Speed", 16, 200, Config.Speed, function(v)
-    Config.Speed = v
-end)
-
-addSlider("JumpPower", 50, 300, Config.JumpPower, function(v)
-    Config.JumpPower = v
-end)
-
-addToggle("Noclip (N)", function(state)
+addSlider(movePage, "FlySpeed", 10, 500, Config.FlySpeed, function(v) Config.FlySpeed = v end)
+addSlider(movePage, "Speed", 16, 200, Config.Speed, function(v) Config.Speed = v end)
+addSlider(movePage, "JumpPower", 50, 300, Config.JumpPower, function(v) Config.JumpPower = v end)
+addToggle(movePage, "Noclip (N)", function(state)
     Config.Noclip = state
 end)
 
-addSection("ЗАЩИТА")
-
-addToggle("AntiRagdoll (R)", function(state)
+-- ЗАЩИТА
+addToggle(protPage, "AntiRagdoll (R)", function(state)
     Config.AntiRagdoll = state
     if state then applyAntiRagdollOnce() end
 end)
-
-addToggle("AntiTouch (T)", function(state)
+addToggle(protPage, "AntiTouch (T)", function(state)
     Config.AntiTouch = state
-    if state then
-        local char = player.Character
-        if char then applyAntiTouch(char) end
-    else
-        local char = player.Character
-        if char then resetCharacterPhysics(char) end
-    end
 end)
+make("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 34),
+    BackgroundTransparency = 1,
+    Text = "T — проходишь сквозь игроков, бомбы и липучки не цепляются. Ходьба остаётся обычной.",
+    TextColor3 = C.TextDim,
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, protPage)
 
-addSection("ФИШКИ")
-
-addToggle("Spin (волчок)", function(state)
+-- ФИШКИ
+addToggle(funPage, "Spin (волчок)", function(state)
     Config.Spin = state
     if state then enableSpin() else disableSpin() end
 end)
-
-addSlider("SpinSpeed", 5, 100, Config.SpinSpeed, function(v)
-    Config.SpinSpeed = v
-end)
-
-addToggle("Chameleon", function(state)
+addSlider(funPage, "SpinSpeed", 5, 100, Config.SpinSpeed, function(v) Config.SpinSpeed = v end)
+addToggle(funPage, "Chameleon", function(state)
     Config.Chameleon = state
     if state then enableChameleon() else disableChameleon() end
 end)
-
-addToggle("Rainbow Trail", function(state)
+addToggle(funPage, "Rainbow Trail", function(state)
     Config.Rainbow = state
     if state then enableTrail() else disableTrail() end
 end)
 
-addSection("ТЕЛЕПОРТ")
-
-local refreshBtn = make("TextButton", {
-    Size = UDim2.new(1, 0, 0, 30),
-    BackgroundColor3 = C.Element,
-    Text = "🔄  Обновить список игроков",
-    TextColor3 = C.Text,
-    TextSize = 13,
-    Font = Enum.Font.Gotham,
-}, list)
-make("UICorner", {CornerRadius = UDim.new(0, 8)}, refreshBtn)
-refreshBtn.MouseButton1Click:Connect(function()
-    if Running then refreshPlayers() end
+-- ТЕЛЕПОРТ
+tpList = tpPage
+addButton(tpPage, "Обновить список игроков", function()
+    refreshPlayers()
 end)
+refreshPlayers()
+
+-- КРЕДИТЫ
+local credCard = make("Frame", {
+    Size = UDim2.new(1, 0, 0, 130),
+    BackgroundColor3 = C.Element,
+}, credPage)
+make("UICorner", {CornerRadius = UDim.new(0, 12)}, credCard)
+make("UIStroke", {Color = C.Line, Thickness = 1, Transparency = 0.6}, credCard)
 
 make("TextLabel", {
     BackgroundTransparency = 1,
-    Size = UDim2.new(1, 0, 0, 16),
-    Text = "→ = тебе к нему   ⬇ = тащит его к тебе",
-    TextColor3 = C.TextDim,
-    TextSize = 11,
-    Font = Enum.Font.Gotham,
-}, list)
+    Position = UDim2.new(0, 14, 0, 12),
+    Size = UDim2.new(1, -28, 0, 22),
+    Text = "СОЗДАТЕЛЬ",
+    TextColor3 = C.Accent,
+    TextSize = 12,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, credCard)
 
-refreshPlayers()
+make("TextLabel", {
+    BackgroundTransparency = 1,
+    Position = UDim2.new(0, 14, 0, 40),
+    Size = UDim2.new(1, -28, 0, 22),
+    Text = "Telegram: KANEKANKAN",
+    TextColor3 = C.Text,
+    TextSize = 14,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, credCard)
+
+make("TextLabel", {
+    BackgroundTransparency = 1,
+    Position = UDim2.new(0, 14, 0, 66),
+    Size = UDim2.new(1, -28, 0, 22),
+    Text = "Roblox: KANEKANKAN",
+    TextColor3 = C.Text,
+    TextSize = 14,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, credCard)
+
+make("TextLabel", {
+    BackgroundTransparency = 1,
+    Position = UDim2.new(0, 14, 0, 96),
+    Size = UDim2.new(1, -28, 0, 22),
+    Text = "Скрипт для личного использования :)",
+    TextColor3 = C.TextDim,
+    TextSize = 12,
+    Font = Enum.Font.Gotham,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, credCard)
+
+task.delay(0.25, function()
+    switchTab("Движение")
+end)
+
+openWindow()
 
 -- ===== ЦИКЛ =====
 local heartbeatConn
@@ -801,11 +1012,10 @@ heartbeatConn = RunService.Heartbeat:Connect(function(dt)
     applySpeed()
     updateNoclip()
     updateAntiRagdoll()
-    updateAntiTouch()
+    updateAntiTouch(dt)
     updateSpin()
     updateChameleon(dt)
     updateTrail(dt)
-    updateBring()
 end)
 
 -- ===== КЛАВИШИ =====
@@ -825,20 +1035,21 @@ UIS.InputBegan:Connect(function(input, processed)
     elseif input.KeyCode == Enum.KeyCode.T then
         Config.AntiTouch = not Config.AntiTouch
         ToggleSync["AntiTouch (T)"](Config.AntiTouch)
-        if Config.AntiTouch then
-            local char = player.Character
-            if char then applyAntiTouch(char) end
-        else
-            local char = player.Character
-            if char then resetCharacterPhysics(char) end
-        end
     elseif input.KeyCode == Enum.KeyCode.RightControl then
-        Frame.Visible = not Frame.Visible
+        if Window.Visible then
+            shrinkWindow(0.25, function()
+                Window.Visible = false
+            end)
+        else
+            Window.Visible = true
+            openWindow()
+        end
     end
 end)
 
 -- ===== ПОЛНОЕ ЗАКРЫТИЕ =====
 CloseBtn.MouseButton1Click:Connect(function()
+    if not Running then return end
     Running = false
 
     Config.Fly = false
@@ -855,7 +1066,6 @@ CloseBtn.MouseButton1Click:Connect(function()
     disableSpin()
     disableTrail()
     disableChameleon()
-    bringing = {}
     resetCharacterPhysics(player.Character)
 
     local char = player.Character
@@ -871,7 +1081,9 @@ CloseBtn.MouseButton1Click:Connect(function()
     end
 
     if heartbeatConn then heartbeatConn:Disconnect() end
-    ScreenGui:Destroy()
+    shrinkWindow(0.2, function()
+        ScreenGui:Destroy()
+    end)
     print("[МЕНЮ] Закрыто, весь функционал отключён")
 end)
 
@@ -885,8 +1097,9 @@ player.CharacterAdded:Connect(function(char)
     if Config.Spin then disableSpin(); enableSpin() end
     if Config.Rainbow then enableTrail() end
     if Config.AntiRagdoll then applyAntiRagdollOnce() end
-    if Config.AntiTouch then applyAntiTouch(char) end
     if Config.Chameleon then enableChameleon() end
+    -- сброс кэша чужих частей: у всех игроков уже другие персонажи
+    otherPartsCache = {}
 end)
 
-print("[МЕНЮ] ГОТОВО v6 — G=Fly, N=Noclip, R=AntiRagdoll, T=AntiTouch, RightControl=свернуть")
+print("[МЕНЮ] ГОТОВО v13 — G=Fly, N=Noclip, R=AntiRagdoll, T=AntiTouch, RightControl=свернуть")
