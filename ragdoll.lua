@@ -1,13 +1,13 @@
--- МЕНЮ ДЛЯ RAGDOLL ENGINE (Xeno) v14
--- Поиск | Телепорт по курсору | Телепорт по игроку под прицелом | Follow
--- Anti-Kick | FOV | Player ESP | Тосты | Свайп вкладок | Пульсация | Статус-бар | 2 темы
+-- МЕНЮ ДЛЯ RAGDOLL ENGINE (Xeno) v14.2
+-- Поиск | ТП по курсору | ТП по прицелу | Follow | Anti-Kick | FOV | ESP
+-- Тосты | Свайп вкладок | Пульсация | Статус-бар | 2 темы
+-- AntiTouch v6: тебя невозможно сдвинуть, но сам ты ходишь, прыгаешь и летаешь
 print("[МЕНЮ] Скрипт запустился")
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Camera = workspace.CurrentCamera
 local player = Players.LocalPlayer
 
 -- ===== ТЕМА: "DARK" или "LIGHT" =====
@@ -78,9 +78,11 @@ end
 local function clearOld()
     local oldMenu = guiParent:FindFirstChild("XenoMenu")
     if oldMenu then oldMenu:Destroy() end
+    local oldToast = guiParent:FindFirstChild("XenoToasts")
+    if oldToast then oldToast:Destroy() end
 end
 
--- ===== СОСТОЯНИЕ (живёт между пересозданиями UI) =====
+-- ===== СОСТОЯНИЕ =====
 local Running = true
 local Config = {
     Fly = false,
@@ -101,6 +103,20 @@ local Config = {
     AntiKick = false,
 }
 local ToggleSync = {}
+
+local CFGKEY = {
+    ["Fly (G)"] = "Fly",
+    ["Noclip (N)"] = "Noclip",
+    ["AntiRagdoll (R)"] = "AntiRagdoll",
+    ["AntiTouch (T)"] = "AntiTouch",
+    ["Spin (волчок)"] = "Spin",
+    ["Chameleon"] = "Chameleon",
+    ["Rainbow Trail"] = "Rainbow",
+    ["Player ESP"] = "ESP",
+    ["FOV Changer"] = "FOVOn",
+    ["Follow-режим"] = "Follow",
+    ["Anti-Kick"] = "AntiKick",
+}
 
 -- ===== ХЕЛПЕРЫ ПЕРСОНАЖА =====
 local function getHRP(plr)
@@ -130,6 +146,7 @@ local function resetCharacterPhysics(char)
     end
 end
 
+-- чужие силы уничтожаем, свои (полёт) — помечены атрибутом XenoOwn — не трогаем
 local function clearForeignForces(hrp)
     if not hrp then return end
     for _, d in ipairs(hrp:GetChildren()) do
@@ -139,7 +156,7 @@ local function clearForeignForces(hrp)
         or d:IsA("LinearVelocity")
         or d:IsA("AlignPosition")
         or d:IsA("VectorForce") then
-            if not (Config.Fly and d:IsA("BodyVelocity") and d.MaxForce == Vector3.new(1e5, 1e5, 1e5)) then
+            if not d:GetAttribute("XenoOwn") then
                 d:Destroy()
             end
         end
@@ -154,10 +171,12 @@ local function enableFly()
     flyBV = Instance.new("BodyVelocity")
     flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
     flyBV.Velocity = Vector3.zero
+    flyBV:SetAttribute("XenoOwn", true)
     flyBV.Parent = hrp
     flyGyro = Instance.new("BodyGyro")
     flyGyro.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
     flyGyro.P = 1e4
+    flyGyro:SetAttribute("XenoOwn", true)
     flyGyro.Parent = hrp
 end
 
@@ -172,8 +191,9 @@ local function updateFly()
     if not Running or not Config.Fly then return end
     local hrp = getHRP(player)
     if not hrp or not flyBV then return end
+    local cam = workspace.CurrentCamera
     local dir = Vector3.zero
-    local camCF = Camera.CFrame
+    local camCF = cam.CFrame
     if UIS:IsKeyDown(Enum.KeyCode.W) then dir += camCF.LookVector end
     if UIS:IsKeyDown(Enum.KeyCode.S) then dir -= camCF.LookVector end
     if UIS:IsKeyDown(Enum.KeyCode.A) then dir -= camCF.RightVector end
@@ -207,7 +227,7 @@ local function updateNoclip()
     end
 end
 
--- ===== ANTI-RAGDOLL v3 =====
+-- ===== ANTI-RAGDOLL =====
 local hookedHumans = {}
 local jointTemplate = {}
 
@@ -317,21 +337,53 @@ local function updateAntiRagdoll()
     clearForeignForces(char:FindFirstChild("HumanoidRootPart"))
 end
 
--- ===== ANTI-TOUCH v5: тебя невозможно сдвинуть =====
--- Чужие силы и сварки срываются, внешние импульсы гасятся ограничением скорости.
--- Твоё собственное управление (ходьба/прыжок/Fly) не ограничивается.
+-- ===== ANTI-TOUCH v6: якорь =====
+-- Толкнуть, сдвинуть, отбросить, прилепить — нельзя. Сам ты ходишь как обычно.
+-- Как работает:
+--   1) каждый кадр проверяем скорость: если горизонтальный рывок сильнее, чем
+--      способна дать ходьба (толчок/взрыв), горизонтальная скорость обнуляется —
+--      персонаж остаётся стоять на месте;
+--   2) вертикальный подлёт выше прыжка (от бомб) тоже гасится;
+--   3) раз в 0.1 с: срыв чужих сварок и липучек, гашение touch-событий,
+--      отключение коллизий чужих игроков (по кэшу частей);
+--   4) чужие импульсы-объекты на HumanoidRootPart уничтожаются (свои — с XenoOwn — живут).
 local antiTouchAcc = 0
 local otherPartsCache = {}
 
 local function updateAntiTouch(dt)
     if not Running or not Config.AntiTouch then return end
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+
+    -- 1+2) якорь по скорости: каждый кадр, это дёшево
+    if hrp and not Config.Fly then
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        local alive = hum and hum.Health > 0
+        if alive then
+            local v = hrp.AssemblyLinearVelocity
+            local horiz = Vector3.new(v.X, 0, v.Z)
+            local maxH = Config.Speed * 1.8 -- чуть больше любой ходьбы/спринта
+            if horiz.Magnitude > maxH then
+                -- сдвигают: гасим рывок полностью, стоим на месте
+                hrp.AssemblyLinearVelocity = Vector3.zero
+            end
+            -- подлёт выше нормального прыжка (взрывная волна) гасим
+            if v.Y > Config.JumpPower + 40 then
+                hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+            end
+        end
+    end
+
+    -- 3) тяжёлые операции — раз в 0.1 с
     antiTouchAcc += dt
-    if antiTouchAcc < 0.1 then return end
+    if antiTouchAcc < 0.1 then
+        clearForeignForces(hrp)
+        return
+    end
     antiTouchAcc = 0
 
-    local char = player.Character
-
-    -- 1) проход сквозь чужих игроков
+    -- проход сквозь чужих игроков (по кэшу частей)
     for _, other in ipairs(Players:GetPlayers()) do
         if other ~= player then
             local oc = other.Character
@@ -355,9 +407,7 @@ local function updateAntiTouch(dt)
         if not oc.Parent then otherPartsCache[oc] = nil end
     end
 
-    if not char then return end
-
-    -- 2) срыв сварок и липучек с нашего тела
+    -- срыв сварок и липучек с нашего тела
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("TouchTransmitter") then
             part:Destroy()
@@ -370,18 +420,6 @@ local function updateAntiTouch(dt)
                     end
                 end
             end
-        end
-    end
-
-    -- 3) гашение внешних импульсов: горизонтальную скорость держим в пределах ходьбы
-    --    (толкнуть/отбросить не выйдет, свои команды работают как обычно)
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if hrp and not Config.Fly then
-        local v = hrp.AssemblyLinearVelocity
-        local horiz = Vector3.new(v.X, 0, v.Z)
-        local maxH = Config.Speed + 8
-        if horiz.Magnitude > maxH then
-            hrp.AssemblyLinearVelocity = horiz.Unit * maxH + Vector3.new(0, v.Y, 0)
         end
     end
 
@@ -484,7 +522,7 @@ local function updateTrail(dt)
 end
 
 -- ===== PLAYER ESP =====
-local espData = {} -- [plr] = {hl, bb, char}
+local espData = {}
 local espAcc = 0
 
 local function espCleanup(plr)
@@ -513,6 +551,7 @@ local function updateESP(dt)
         return
     end
 
+    local myHRP = getHRP(player)
     for _, plr in ipairs(Players:GetPlayers()) do
         if plr ~= player then
             local char = plr.Character
@@ -546,13 +585,11 @@ local function updateESP(dt)
 
                 espData[plr] = {hl = hl, bb = bb, char = char, label = label}
             end
-            -- расстояние в подписи
             d = espData[plr]
-            if d and d.label and d.label.Parent then
-                local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if d and d.label and d.label.Parent and myHRP then
                 local t = getHRP(plr)
-                if hrp and t then
-                    d.label.Text = plr.Name .. "  [" .. math.floor((hrp.Position - t.Position).Magnitude) .. "м]"
+                if t then
+                    d.label.Text = plr.Name .. "  [" .. math.floor((myHRP.Position - t.Position).Magnitude) .. "м]"
                 end
             end
         end
@@ -628,7 +665,7 @@ local function tpCursor()
     if not hrp then return end
     local mouse = player:GetMouse()
     local pos = mouse.Hit.Position
-    if pos and pos.Magnitude > 0 then
+    if pos then
         hrp.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
     end
 end
@@ -653,26 +690,21 @@ end
 -- ===== FOV =====
 local function applyFOV()
     if not Running then return end
-    Camera.FieldOfView = Config.FOVOn and Config.FOV or 70
+    local cam = workspace.CurrentCamera
+    cam.FieldOfView = Config.FOVOn and Config.FOV or 70
 end
 
--- ===== СБОРКА UI (можно пересобрать под другую тему) =====
-local keyConn = nil
-local swipeConns = {}
+-- ===== СБОРКА UI =====
 local buildUI -- forward
 
 local function switchTheme(name)
-    clearOld()
     THEME_NAME = name
     buildUI(name)
 end
 
 buildUI = function(themeName)
     local C = THEMES[themeName]
-
-    if keyConn then keyConn:Disconnect() keyConn = nil end
-    for _, c in ipairs(swipeConns) do c:Disconnect() end
-    swipeConns = {}
+    clearOld()
     ToggleSync = {}
 
     local ScreenGui = make("ScreenGui", {Name = "XenoMenu", ResetOnSpawn = false, DisplayOrder = 999}, guiParent)
@@ -683,7 +715,6 @@ buildUI = function(themeName)
         Size = UDim2.new(0, WIN_W, 0, WIN_H),
         Position = UDim2.new(0.5, -WIN_W / 2, 0.3, 0),
         BackgroundColor3 = C.Bg,
-        GroupTransparency = 1,
         Active = true,
         Draggable = true,
     }, ScreenGui)
@@ -694,6 +725,21 @@ buildUI = function(themeName)
         Rotation = 90,
     }, Window)
 
+    local HAS_GT = (pcall(function() return Window.GroupTransparency end) and typeof(Window.GroupTransparency) == "number")
+
+    local function fadeGroup(obj, from, to, dur, style, dir, cb)
+        if HAS_GT then
+            obj.GroupTransparency = from
+            local t = TweenService:Create(obj, TweenInfo.new(dur, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), {GroupTransparency = to})
+            t:Play()
+            if cb then t.Completed:Once(cb) end
+            return t
+        else
+            if cb then task.delay(dur, cb) end
+            return nil
+        end
+    end
+
     local FULL_SIZE = UDim2.new(0, WIN_W, 0, WIN_H)
     local TINY_SIZE = UDim2.new(0, WIN_W * 0.88, 0, WIN_H * 0.88)
     local FULL_POS  = UDim2.new(0.5, -WIN_W / 2, 0.3, 0)
@@ -703,25 +749,26 @@ buildUI = function(themeName)
         local pos = savedPos
         Window.Size = TINY_SIZE
         Window.Position = UDim2.new(pos.X.Scale, pos.X.Offset, pos.Y.Scale, pos.Y.Offset + 16)
-        Window.GroupTransparency = 1
+        if HAS_GT then Window.GroupTransparency = 1 end
         TweenService:Create(Window, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
             Size = FULL_SIZE,
             Position = pos,
         }):Play()
-        TweenService:Create(Window, TweenInfo.new(0.3), {GroupTransparency = 0}):Play()
+        if HAS_GT then
+            TweenService:Create(Window, TweenInfo.new(0.3), {GroupTransparency = 0}):Play()
+        end
     end
 
     local function shrinkWindow(dur, callback)
         savedPos = Window.Position
-        local t = TweenService:Create(Window, TweenInfo.new(dur or 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
-            Size = TINY_SIZE,
-            GroupTransparency = 1,
-        })
+        local props = {Size = TINY_SIZE}
+        if HAS_GT then props.GroupTransparency = 1 end
+        local t = TweenService:Create(Window, TweenInfo.new(dur or 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), props)
         t:Play()
         t.Completed:Once(callback or function() end)
     end
 
-    -- ТОСТЫ (отдельный ScreenGui — не зависит от темы)
+    -- ===== ТОСТЫ =====
     local toastGui = make("ScreenGui", {Name = "XenoToasts", ResetOnSpawn = false, DisplayOrder = 1000}, guiParent)
     local toastHolder = make("Frame", {
         AnchorPoint = Vector2.new(1, 1),
@@ -738,12 +785,12 @@ buildUI = function(themeName)
 
     local toastOrder = 0
     local function toast(msg)
+        if not Running then return end
         toastOrder += 1
         local t = make("CanvasGroup", {
             Size = UDim2.new(0, 220, 0, 34),
             BackgroundColor3 = C.ToastBg,
             LayoutOrder = toastOrder,
-            GroupTransparency = 1,
         }, toastHolder)
         make("UICorner", {CornerRadius = UDim.new(0, 10)}, t)
         make("UIStroke", {Color = C.Line, Thickness = 1, Transparency = 0.4}, t)
@@ -758,16 +805,28 @@ buildUI = function(themeName)
             TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
         }, t)
-        t.Position = UDim2.new(0, 40, 0, 0)
-        TweenService:Create(t, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-            Position = UDim2.new(0, 0, 0, 0),
-            GroupTransparency = 0,
-        }):Play()
-        task.delay(2.2, function()
-            local fade = TweenService:Create(t, TweenInfo.new(0.3), {GroupTransparency = 1})
-            fade:Play()
-            fade.Completed:Once(function() t:Destroy() end)
-        end)
+
+        if HAS_GT then
+            t.GroupTransparency = 1
+            t.Position = UDim2.new(0, 40, 0, 0)
+            TweenService:Create(t, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0, 0, 0, 0),
+                GroupTransparency = 0,
+            }):Play()
+            task.delay(2.2, function()
+                local fade = TweenService:Create(t, TweenInfo.new(0.3), {GroupTransparency = 1})
+                fade:Play()
+                fade.Completed:Once(function() t:Destroy() end)
+            end)
+        else
+            t.Position = UDim2.new(0, 40, 0, 0)
+            TweenService:Create(t, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = UDim2.new(0, 0, 0, 0),
+            }):Play()
+            task.delay(2.2, function()
+                t:Destroy()
+            end)
+        end
     end
 
     -- ===== ШАПКА =====
@@ -827,6 +886,7 @@ buildUI = function(themeName)
     local tabDots = {}
     local tabPulseTweens = {}
     local Pages = {}
+    local Scrolls = {}
     local featureTab = {}
     local featureStates = {}
 
@@ -847,7 +907,7 @@ buildUI = function(themeName)
 
     local Content = make("Frame", {
         Position = UDim2.new(0, 180, 0, 96),
-        Size = UDim2.new(1, -192, 1, -108),
+        Size = UDim2.new(1, -192, 1, -136),
         BackgroundTransparency = 1,
         ClipsDescendants = true,
     }, Window)
@@ -888,6 +948,15 @@ buildUI = function(themeName)
         return table.concat(parts, "  ·  ")
     end
 
+    task.spawn(function()
+        while Running do
+            task.wait(0.5)
+            if ScreenGui.Parent and statusLabel and statusLabel.Parent then
+                statusLabel.Text = statusString()
+            end
+        end
+    end)
+
     -- ===== ХОВЕР =====
     local function attachHover(btn)
         btn:SetAttribute("BaseColor", btn.BackgroundColor3)
@@ -901,11 +970,11 @@ buildUI = function(themeName)
 
     -- ===== ВКЛАДКИ =====
     local currentTab = nil
-    local SearchItems = {} -- [pageCanvas] = {{name, el}}
+    local SearchItems = {}
 
-    local function applyFilter(page)
+    local function applyFilter(scroll)
         local query = string.lower(SearchBox.Text)
-        local items = SearchItems[page]
+        local items = SearchItems[scroll]
         if not items then return end
         for _, it in ipairs(items) do
             if query == "" then
@@ -940,26 +1009,26 @@ buildUI = function(themeName)
         end
 
         if oldPage then
-            local t = TweenService:Create(oldPage, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-                GroupTransparency = 1,
-            })
-            t.Completed:Once(function()
+            local t = fadeGroup(oldPage, oldPage.GroupTransparency or 0, 1, 0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In, function()
                 oldPage.Visible = false
                 oldPage.Position = UDim2.new(0, -20, 0, 38)
             end)
-            t:Play()
+            if not t then
+                oldPage.Visible = false
+                oldPage.Position = UDim2.new(0, -20, 0, 38)
+            end
         end
 
         task.delay(oldPage and 0.1 or 0, function()
             if not page then return end
-            applyFilter(page)
+            local scroll = Scrolls[name]
+            if scroll then applyFilter(scroll) end
             page.Visible = true
-            page.GroupTransparency = 1
             page.Position = UDim2.new(0, 26, 0, 38)
             TweenService:Create(page, TweenInfo.new(0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
-                GroupTransparency = 0,
                 Position = UDim2.new(0, 0, 0, 38),
             }):Play()
+            fadeGroup(page, 1, 0, 0.3)
         end)
     end
 
@@ -1058,7 +1127,6 @@ buildUI = function(themeName)
             Position = UDim2.new(0, 0, 0, 38),
             BackgroundTransparency = 1,
             Visible = false,
-            GroupTransparency = 1,
         }, Content)
         local scroll = make("ScrollingFrame", {
             Size = UDim2.new(1, 0, 1, 0),
@@ -1072,13 +1140,16 @@ buildUI = function(themeName)
         make("UIPadding", {PaddingRight = UDim.new(0, 6), PaddingTop = UDim.new(0, 2)}, scroll)
 
         Pages[name] = page
-        SearchItems[page] = {}
+        Scrolls[name] = scroll
+        SearchItems[scroll] = {}
         return scroll
     end
 
     -- ===== КОМПОНЕНТЫ =====
-    local function register(page, name, el)
-        table.insert(SearchItems[page], {name = name, el = el})
+    local function register(scroll, name, el)
+        if SearchItems[scroll] then
+            table.insert(SearchItems[scroll], {name = name, el = el})
+        end
     end
 
     local function addToggle(parent, pageName, name, callback)
@@ -1119,7 +1190,9 @@ buildUI = function(themeName)
         }, pill)
         make("UICorner", {CornerRadius = UDim.new(1, 0)}, knob)
 
-        local state = false
+        local key = CFGKEY[name]
+        local state = (key and Config[key]) or false
+
         local function render()
             TweenService:Create(pill, TweenInfo.new(0.25), {
                 BackgroundColor3 = state and C.PillOn or C.Element2,
@@ -1151,7 +1224,7 @@ buildUI = function(themeName)
         end
 
         featureTab[name] = pageName
-        featureStates[name] = false
+        featureStates[name] = state
         register(parent, name, row)
         render()
         return row
@@ -1240,7 +1313,7 @@ buildUI = function(themeName)
         return lbl
     end
 
-    -- ===== ТЕЛЕПОРТ-СПИСОК =====
+    -- ===== СПИСОК ИГРОКОВ =====
     local tpRows = {}
 
     local function refreshPlayers(tpList)
@@ -1289,6 +1362,11 @@ buildUI = function(themeName)
                 }, row)
                 make("UICorner", {CornerRadius = UDim.new(0, 7)}, btnTo)
                 attachHover(btnTo)
+
+                if followTarget == plr and Config.Follow then
+                    btnFollow.BackgroundColor3 = C.Danger
+                    lbl.TextColor3 = C.Accent
+                end
 
                 btnTo.MouseButton1Click:Connect(function()
                     if Running then tpTo(plr) end
@@ -1346,7 +1424,7 @@ buildUI = function(themeName)
         Config.AntiKick = state
         if state then applyAntiKick() end
     end)
-    addNote(protPage, "T — сквозь игроков, никто не сможет сдвинуть/толкнуть/прилепить тебя. Anti-Kick — блокирует локальный кик (серверную защиту он не отменяет).")
+    addNote(protPage, "T — якорь: толкнуть, отбросить и прилепить к тебе не смогут, сам ты ходишь/прыгаешь/летаешь как обычно. Anti-Kick блокирует локальный кик (серверную защиту не отменяет).")
 
     -- ФИШКИ
     addToggle(funPage, "Фишки", "Spin (волчок)", function(state)
@@ -1375,20 +1453,21 @@ buildUI = function(themeName)
     addButton(tpPage, "Телепорт к курсору (X)", function()
         tpCursor()
     end)
-    addNote(tpPage, "Q — телепорт к игроку, на которого смотришь. Кнопка ◎ у ника — Follow-режим (ходить за игроком), повторное нажатие выключает.")
-    local tpListFrame = make("Frame", {Size = UDim2.new(1, 0, 0, 4), BackgroundTransparency = 1}, tpPage)
-    local tpList
-    local refreshBtn = addButton(tpPage, "Обновить список игроков", function()
-        if tpList then refreshPlayers(tpList) end
+    addNote(tpPage, "Q — телепорт к игроку под прицелом. ◎ у ника — Follow-режим, повторное нажатие выключает.")
+    addToggle(tpPage, "Телепорт", "Follow-режим", function(state)
+        if state and not followTarget then
+            toast("Follow: сначала выбери игрока (кнопка ◎)")
+            Config.Follow = false
+            if ToggleSync["Follow-режим"] then ToggleSync["Follow-режим"](false) end
+            return
+        end
+        Config.Follow = state
+        if not state then followTarget = nil end
     end)
-    -- список вставляем после кнопки: создадим скролл-контейнер прямо в странице
-    tpList = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 0),
-        BackgroundTransparency = 1,
-        AutomaticSize = Enum.AutomaticSize.Y,
-    }, tpPage)
-    make("UIListLayout", {Padding = UDim.new(0, 6)}, tpList)
-    refreshPlayers(tpList)
+    addButton(tpPage, "Обновить список игроков", function()
+        refreshPlayers(tpPage)
+    end)
+    refreshPlayers(tpPage)
 
     -- КРЕДИТЫ
     local credCard = make("Frame", {
@@ -1442,31 +1521,31 @@ buildUI = function(themeName)
     make("UICorner", {CornerRadius = UDim.new(0, 10)}, themeBtn)
     attachHover(themeBtn)
     themeBtn.MouseButton1Click:Connect(function()
+        if not Running then return end
         switchTheme(THEME_NAME == "DARK" and "LIGHT" or "DARK")
     end)
 
     -- ===== ПОИСК =====
     SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
-        if currentTab and Pages[currentTab] then
-            applyFilter(Pages[currentTab])
-        end
+        local scroll = currentTab and Scrolls[currentTab]
+        if scroll then applyFilter(scroll) end
     end)
 
     -- ===== СВАЙП ВКЛАДОК =====
     local swipeStartX, swiping, lastX = nil, false, nil
-    table.insert(swipeConns, Content.InputBegan:Connect(function(input)
+    Content.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 then
             swiping = true
             swipeStartX = input.Position.X
             lastX = swipeStartX
         end
-    end))
-    table.insert(swipeConns, UIS.InputChanged:Connect(function(input)
+    end)
+    UIS.InputChanged:Connect(function(input)
         if swiping and input.UserInputType == Enum.UserInputType.MouseMovement then
             lastX = input.Position.X
         end
-    end))
-    table.insert(swipeConns, UIS.InputEnded:Connect(function(input)
+    end)
+    UIS.InputEnded:Connect(function(input)
         if swiping and input.UserInputType == Enum.UserInputType.MouseButton1 then
             swiping = false
             local dx = (lastX or swipeStartX) - swipeStartX
@@ -1474,10 +1553,10 @@ buildUI = function(themeName)
                 switchTabRelative(dx < 0 and 1 or -1)
             end
         end
-    end))
+    end)
 
     -- ===== КЛАВИШИ =====
-    keyConn = UIS.InputBegan:Connect(function(input, processed)
+    local keyConn = UIS.InputBegan:Connect(function(input, processed)
         if not Running or processed then return end
         if input.KeyCode == Enum.KeyCode.G then
             Config.Fly = not Config.Fly
@@ -1529,6 +1608,7 @@ buildUI = function(themeName)
         disableTrail()
         disableChameleon()
         espClearAll()
+        followTarget = nil
         resetCharacterPhysics(player.Character)
 
         local char = player.Character
@@ -1543,10 +1623,10 @@ buildUI = function(themeName)
             end
         end
 
-        if heartbeatConn then heartbeatConn:Disconnect() end
+        if keyConn then keyConn:Disconnect() end
         shrinkWindow(0.2, function()
             ScreenGui:Destroy()
-            if toastGui then toastGui:Destroy() end
+            toastGui:Destroy()
         end)
         print("[МЕНЮ] Закрыто, весь функционал отключён")
     end)
@@ -1559,9 +1639,7 @@ buildUI = function(themeName)
 end
 
 -- ===== ГЛАВНЫЙ ЦИКЛ =====
-local statusAcc = 0
-local fovConn
-heartbeatConn = RunService.Heartbeat:Connect(function(dt)
+RunService.Heartbeat:Connect(function(dt)
     if not Running then return end
     updateFly()
     applySpeed()
@@ -1574,21 +1652,6 @@ heartbeatConn = RunService.Heartbeat:Connect(function(dt)
     updateESP(dt)
     updateFollow(dt)
     applyFOV()
-
-    statusAcc += dt
-    if statusAcc > 0.5 then
-        statusAcc = 0
-    end
-end)
-
--- обновление статус-бара отдельным лёгким циклом (не мешает физике)
-task.spawn(function()
-    while Running do
-        task.wait(0.5)
-        if statusLabel and statusLabel.Parent then
-            statusLabel.Text = statusString()
-        end
-    end
 end)
 
 -- ===== РЕСПАВН =====
@@ -1607,4 +1670,4 @@ end)
 
 buildUI(THEME_NAME)
 
-print("[МЕНЮ] ГОТОВО v14 — G=Fly, N=Noclip, R=AntiRagdoll, T=AntiTouch, Q=ТП по прицелу, X=ТП по курсору, RightControl=свернуть")
+print("[МЕНЮ] ГОТОВО v14.2 — G=Fly, N=Noclip, R=AntiRagdoll, T=AntiTouch, Q=ТП по прицелу, X=ТП по курсору, RightControl=свернуть")
