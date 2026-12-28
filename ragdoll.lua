@@ -1,6 +1,6 @@
--- МЕНЮ ДЛЯ RAGDOLL ENGINE (Xeno) v14.2
+-- МЕНЮ ДЛЯ RAGDOLL ENGINE (Xeno) v14.4
 -- Поиск | ТП по курсору | ТП по прицелу | Follow | Anti-Kick | FOV | ESP
--- Тосты | Свайп вкладок | Пульсация | Статус-бар | 2 темы
+-- Тосты | Свайп вкладок | Пульсация | Статус-бар | 2 темы | Super Knockback v2 (дожим)
 -- AntiTouch v6: тебя невозможно сдвинуть, но сам ты ходишь, прыгаешь и летаешь
 print("[МЕНЮ] Скрипт запустился")
 
@@ -101,6 +101,8 @@ local Config = {
     FOVOn = false,
     FOV = 90,
     AntiKick = false,
+    KnockPower = 200,
+    KnockRadius = 30,
 }
 local ToggleSync = {}
 
@@ -338,15 +340,6 @@ local function updateAntiRagdoll()
 end
 
 -- ===== ANTI-TOUCH v6: якорь =====
--- Толкнуть, сдвинуть, отбросить, прилепить — нельзя. Сам ты ходишь как обычно.
--- Как работает:
---   1) каждый кадр проверяем скорость: если горизонтальный рывок сильнее, чем
---      способна дать ходьба (толчок/взрыв), горизонтальная скорость обнуляется —
---      персонаж остаётся стоять на месте;
---   2) вертикальный подлёт выше прыжка (от бомб) тоже гасится;
---   3) раз в 0.1 с: срыв чужих сварок и липучек, гашение touch-событий,
---      отключение коллизий чужих игроков (по кэшу частей);
---   4) чужие импульсы-объекты на HumanoidRootPart уничтожаются (свои — с XenoOwn — живут).
 local antiTouchAcc = 0
 local otherPartsCache = {}
 
@@ -356,7 +349,7 @@ local function updateAntiTouch(dt)
     if not char then return end
     local hrp = char:FindFirstChild("HumanoidRootPart")
 
-    -- 1+2) якорь по скорости: каждый кадр, это дёшево
+    -- якорь по скорости: каждый кадр, это дёшево
     if hrp and not Config.Fly then
         local hum = char:FindFirstChildOfClass("Humanoid")
         local alive = hum and hum.Health > 0
@@ -365,17 +358,15 @@ local function updateAntiTouch(dt)
             local horiz = Vector3.new(v.X, 0, v.Z)
             local maxH = Config.Speed * 1.8 -- чуть больше любой ходьбы/спринта
             if horiz.Magnitude > maxH then
-                -- сдвигают: гасим рывок полностью, стоим на месте
                 hrp.AssemblyLinearVelocity = Vector3.zero
             end
-            -- подлёт выше нормального прыжка (взрывная волна) гасим
             if v.Y > Config.JumpPower + 40 then
                 hrp.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
             end
         end
     end
 
-    -- 3) тяжёлые операции — раз в 0.1 с
+    -- тяжёлые операции — раз в 0.1 с
     antiTouchAcc += dt
     if antiTouchAcc < 0.1 then
         clearForeignForces(hrp)
@@ -383,7 +374,6 @@ local function updateAntiTouch(dt)
     end
     antiTouchAcc = 0
 
-    -- проход сквозь чужих игроков (по кэшу частей)
     for _, other in ipairs(Players:GetPlayers()) do
         if other ~= player then
             local oc = other.Character
@@ -407,7 +397,6 @@ local function updateAntiTouch(dt)
         if not oc.Parent then otherPartsCache[oc] = nil end
     end
 
-    -- срыв сварок и липучек с нашего тела
     for _, part in ipairs(char:GetDescendants()) do
         if part:IsA("TouchTransmitter") then
             part:Destroy()
@@ -518,6 +507,65 @@ local function updateTrail(dt)
     trailHue = (trailHue + dt * 0.5) % 1
     if trail then
         trail.Color = ColorSequence.new(Color3.fromHSV(trailHue, 1, 1))
+    end
+end
+
+-- ===== SUPER KNOCKBACK v2 (с дожимом) =====
+-- Однократный толчок чужих игроков их клиент перезаписывает: физикой их
+-- персонажей владеют их клиенты. Поэтому после нажатия 0.6 секунды каждый
+-- кадр заново прикладываем скорость и подталкиваем позицию — эффект пробивает.
+local knockTargets = {}   -- [plr] = время окончания дожима
+local KNOCK_DURATION = 0.6
+
+local function superKnockback()
+    local myHRP = getHRP(player)
+    if not myHRP then return 0 end
+    local now = os.clock()
+    local count = 0
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= player then
+            local t = getHRP(plr)
+            if t then
+                local dist = (t.Position - myHRP.Position).Magnitude
+                if dist <= Config.KnockRadius then
+                    knockTargets[plr] = now + KNOCK_DURATION
+                    count += 1
+                end
+            end
+        end
+    end
+    return count
+end
+
+local function updateKnock()
+    if not Running then return end
+    local myHRP = getHRP(player)
+    local now = os.clock()
+    for plr, endTime in pairs(knockTargets) do
+        if now > endTime or not plr.Parent then
+            knockTargets[plr] = nil
+        else
+            local t = getHRP(plr)
+            local oc = plr.Character
+            if t and oc and myHRP then
+                local dir = t.Position - myHRP.Position
+                dir = Vector3.new(dir.X, 0, dir.Z)
+                if dir.Magnitude < 1 then
+                    dir = myHRP.CFrame.LookVector
+                end
+                dir = dir.Unit
+                local v = dir * Config.KnockPower + Vector3.new(0, Config.KnockPower * 0.6, 0)
+                for _, part in ipairs(oc:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.AssemblyLinearVelocity = v
+                        if part == t then
+                            -- подталкивание позиции: не даём физике вернуть цель на место
+                            part.CFrame = part.CFrame + dir * 0.35
+                        end
+                    end
+                end
+            end
+        end
     end
 end
 
@@ -1440,6 +1488,12 @@ buildUI = function(themeName)
         Config.Rainbow = state
         if state then enableTrail() else disableTrail() end
     end)
+    addButton(funPage, "💥 Оттолкнуть всех (V)", function()
+        local n = superKnockback()
+        toast("Оттолкнуло игроков: " .. n)
+    end)
+    addSlider(funPage, "KnockPower", 50, 1000, Config.KnockPower, function(v) Config.KnockPower = v end)
+    addSlider(funPage, "KnockRadius", 5, 100, Config.KnockRadius, function(v) Config.KnockRadius = v end)
     addToggle(funPage, "Фишки", "Player ESP", function(state)
         Config.ESP = state
         if not state then espClearAll() end
@@ -1576,6 +1630,9 @@ buildUI = function(themeName)
             if not tpUnderMouse() then toast("Q: под прицелом нет игрока") end
         elseif input.KeyCode == Enum.KeyCode.X then
             tpCursor()
+        elseif input.KeyCode == Enum.KeyCode.V then
+            local n = superKnockback()
+            toast("Оттолкнуло игроков: " .. n)
         elseif input.KeyCode == Enum.KeyCode.RightControl then
             if Window.Visible then
                 shrinkWindow(0.25, function() Window.Visible = false end)
@@ -1609,6 +1666,7 @@ buildUI = function(themeName)
         disableChameleon()
         espClearAll()
         followTarget = nil
+        knockTargets = {}
         resetCharacterPhysics(player.Character)
 
         local char = player.Character
@@ -1652,6 +1710,7 @@ RunService.Heartbeat:Connect(function(dt)
     updateESP(dt)
     updateFollow(dt)
     applyFOV()
+    updateKnock()
 end)
 
 -- ===== РЕСПАВН =====
@@ -1666,8 +1725,9 @@ player.CharacterAdded:Connect(function(char)
     if Config.AntiRagdoll then applyAntiRagdollOnce() end
     if Config.Chameleon then enableChameleon() end
     otherPartsCache = {}
+    knockTargets = {}
 end)
 
 buildUI(THEME_NAME)
 
-print("[МЕНЮ] ГОТОВО v14.2 — G=Fly, N=Noclip, R=AntiRagdoll, T=AntiTouch, Q=ТП по прицелу, X=ТП по курсору, RightControl=свернуть")
+print("[МЕНЮ] ГОТОВО v14.4 — G=Fly, N=Noclip, R=AntiRagdoll, T=AntiTouch, Q=ТП по прицелу, X=ТП по курсору, V=оттолкнуть всех, RightControl=свернуть")
